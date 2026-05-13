@@ -17,7 +17,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useMessages } from '@/hooks/useMessages';
 import { users as usersApi } from '@/lib/api';
 import type { Message, UserSummary } from '@/lib/types';
-import { colors } from '@/theme/colors';
+import { useAvatarColor, useThemeTokens } from '@/theme/useThemeTokens';
 
 type HeaderInfo = {
   title: string;
@@ -25,37 +25,30 @@ type HeaderInfo = {
   isGroup: boolean;
 };
 
+const SAME_GROUP_WINDOW_MS = 60 * 1000;
+
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const { messages, loading, send } = useMessages(id);
   const insets = useSafeAreaInsets();
+  const t = useThemeTokens();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [header, setHeader] = useState<HeaderInfo | null>(null);
   const [senderNames, setSenderNames] = useState<Record<string, string>>({});
   const listRef = useRef<FlashListRef<Message>>(null);
 
-  // Load all users once and derive the chat title from membership.
   useEffect(() => {
     if (!user || !id) return;
     usersApi.list().then((all) => {
       const byId = new Map<string, UserSummary>(all.map((u) => [u.id, u]));
       byId.set(user.id, user);
       setSenderNames(Object.fromEntries(all.map((u) => [u.id, u.displayName])));
-
-      // The chat list already knows the conversation; here we just derive title
-      // from the messages we have. For a fresh open we'll fetch the conv too.
-      // Simplest: if any non-me sender, pretend it's that person for the title
-      // (works for DMs). For groups we fall back to a generic label until we
-      // fetch the conversation row separately — left as a follow-up.
       setHeader({ title: 'Chat', subtitle: null, isGroup: false });
-      // We refine the title after the first message arrives below.
     });
   }, [id, user]);
 
-  // Refine the header once we have at least one message: pick "the other person"
-  // for direct chats, fall back to group label otherwise.
   useEffect(() => {
     if (!user || messages.length === 0) return;
     const otherIds = Array.from(
@@ -72,7 +65,6 @@ export default function ChatScreen() {
     }
   }, [messages, user, senderNames]);
 
-  // Auto-scroll on new messages.
   useEffect(() => {
     if (messages.length === 0) return;
     requestAnimationFrame(() => {
@@ -94,11 +86,15 @@ export default function ChatScreen() {
   };
 
   const isGroup = useMemo(() => header?.isGroup ?? false, [header]);
+  const canSend = draft.trim().length > 0 && !sending;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: t.background }]}>
       <Stack.Screen
-        options={{ title: header?.title ?? 'Chat', headerBackTitle: 'Back' }}
+        options={{
+          headerBackTitle: 'Back',
+          headerTitle: () => <ChatTitle header={header} tokens={t} />,
+        }}
       />
 
       {loading && messages.length === 0 ? (
@@ -114,22 +110,77 @@ export default function ChatScreen() {
           renderItem={({ item, index }) => {
             const mine = item.senderId === user?.id;
             const prev = index > 0 ? messages[index - 1] : null;
-            const showSender = isGroup && !mine && (!prev || prev.senderId !== item.senderId);
+            const next = index < messages.length - 1 ? messages[index + 1] : null;
+
+            const sameAsPrev =
+              !!prev &&
+              prev.senderId === item.senderId &&
+              item.createdAt - prev.createdAt < SAME_GROUP_WINDOW_MS;
+            const sameAsNext =
+              !!next &&
+              next.senderId === item.senderId &&
+              next.createdAt - item.createdAt < SAME_GROUP_WINDOW_MS;
+
+            const showSender = isGroup && !mine && !sameAsPrev;
+            const showTime = !sameAsNext;
+
+            const radius = 18;
+            const tightRadius = 6;
+            const bubbleRadii = mine
+              ? {
+                  borderTopLeftRadius: radius,
+                  borderTopRightRadius: sameAsPrev ? tightRadius : radius,
+                  borderBottomLeftRadius: radius,
+                  borderBottomRightRadius: sameAsNext ? tightRadius : radius,
+                }
+              : {
+                  borderTopLeftRadius: sameAsPrev ? tightRadius : radius,
+                  borderTopRightRadius: radius,
+                  borderBottomLeftRadius: sameAsNext ? tightRadius : radius,
+                  borderBottomRightRadius: radius,
+                };
+
             return (
-              <View style={[styles.bubbleRow, mine ? styles.rowMine : styles.rowOther]}>
-                <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleOther]}>
+              <View
+                style={[
+                  styles.bubbleRow,
+                  mine ? styles.rowMine : styles.rowOther,
+                  { marginTop: sameAsPrev ? 2 : 8 },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.bubble,
+                    bubbleRadii,
+                    {
+                      backgroundColor: mine ? t.bubbleMine : t.bubbleOther,
+                    },
+                  ]}
+                >
                   {showSender ? (
-                    <Text style={styles.senderName}>{senderNames[item.senderId] ?? '…'}</Text>
+                    <SenderLabel name={senderNames[item.senderId] ?? '…'} seed={item.senderId} />
                   ) : null}
-                  <Text style={mine ? styles.bubbleTextMine : styles.bubbleTextOther}>
+                  <Text
+                    style={[
+                      styles.bubbleText,
+                      { color: mine ? t.bubbleMineText : t.bubbleOtherText },
+                    ]}
+                  >
                     {item.content}
                   </Text>
-                  <Text style={[styles.time, mine ? styles.timeMine : styles.timeOther]}>
-                    {new Date(item.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </Text>
+                  {showTime ? (
+                    <Text
+                      style={[
+                        styles.time,
+                        { color: mine ? t.bubbleTimeMine : t.bubbleTimeOther },
+                      ]}
+                    >
+                      {new Date(item.createdAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
             );
@@ -144,27 +195,44 @@ export default function ChatScreen() {
         <View
           style={[
             styles.composer,
-            // Leave room for iOS home indicator / Android gesture area.
-            // When the keyboard is up KeyboardAvoidingView lifts the whole
-            // view, so the inset only matters when it's down — that's exactly
-            // when we want it.
-            { paddingBottom: 10 + insets.bottom },
+            {
+              backgroundColor: t.background,
+              borderTopColor: t.separator,
+              paddingBottom: 10 + insets.bottom,
+            },
           ]}
         >
           <TextInput
-            style={styles.input}
+            style={[
+              styles.input,
+              {
+                backgroundColor: t.inputBg,
+                color: t.textPrimary,
+                borderColor: t.separator,
+              },
+            ]}
             placeholder="Type a message…"
             value={draft}
             onChangeText={setDraft}
             multiline
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={t.textMuted}
           />
           <Pressable
             onPress={onSend}
-            disabled={sending || !draft.trim()}
-            style={[styles.sendButton, (sending || !draft.trim()) && styles.sendDisabled]}
+            disabled={!canSend}
+            style={({ pressed }) => [
+              styles.sendButton,
+              {
+                backgroundColor: canSend ? t.accent : t.surfaceAlt,
+                transform: [{ scale: pressed && canSend ? 0.9 : 1 }],
+              },
+            ]}
           >
-            <Ionicons name="send" size={20} color={colors.primaryText} />
+            <Ionicons
+              name="arrow-up"
+              size={20}
+              color={canSend ? t.accentText : t.textMuted}
+            />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -172,54 +240,73 @@ export default function ChatScreen() {
   );
 }
 
+function ChatTitle({ header, tokens }: { header: HeaderInfo | null; tokens: ReturnType<typeof useThemeTokens> }) {
+  if (!header) return null;
+  return (
+    <View style={{ alignItems: 'center' }}>
+      <Text
+        style={{ fontSize: 16, fontWeight: '600', color: tokens.textPrimary, letterSpacing: -0.2 }}
+        numberOfLines={1}
+      >
+        {header.title}
+      </Text>
+      {header.subtitle ? (
+        <Text style={{ fontSize: 12, color: tokens.textMuted, marginTop: 1 }}>
+          {header.subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function SenderLabel({ name, seed }: { name: string; seed: string }) {
+  const c = useAvatarColor(seed);
+  return (
+    <Text style={[styles.senderName, { color: c.fg }]}>{name}</Text>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
+  container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  listContent: { padding: 12 },
-  bubbleRow: { marginVertical: 3, flexDirection: 'row' },
+  listContent: { padding: 12, paddingBottom: 4 },
+  bubbleRow: { flexDirection: 'row' },
   rowMine: { justifyContent: 'flex-end' },
   rowOther: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '80%', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
-  bubbleMine: { backgroundColor: colors.bubbleMine, borderBottomRightRadius: 4 },
-  bubbleOther: { backgroundColor: colors.bubbleOther, borderBottomLeftRadius: 4 },
-  bubbleTextMine: { color: colors.bubbleMineText, fontSize: 15, lineHeight: 20 },
-  bubbleTextOther: { color: colors.bubbleOtherText, fontSize: 15, lineHeight: 20 },
-  senderName: { fontSize: 12, fontWeight: '600', color: colors.primary, marginBottom: 2 },
-  time: { fontSize: 10, marginTop: 4, alignSelf: 'flex-end' },
-  timeMine: { color: '#DBEAFE' },
-  timeOther: { color: colors.textMuted },
+  bubble: {
+    maxWidth: '78%',
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+  },
+  bubbleText: { fontSize: 16, lineHeight: 21, letterSpacing: -0.2 },
+  senderName: { fontSize: 12, fontWeight: '700', marginBottom: 2, letterSpacing: -0.1 },
+  time: { fontSize: 10.5, marginTop: 3, alignSelf: 'flex-end' },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     paddingHorizontal: 12,
     paddingTop: 10,
     gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 40,
     maxHeight: 140,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
     fontSize: 16,
     lineHeight: 20,
-    color: colors.text,
-    backgroundColor: colors.bg,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 2,
   },
-  sendDisabled: { opacity: 0.5 },
 });
