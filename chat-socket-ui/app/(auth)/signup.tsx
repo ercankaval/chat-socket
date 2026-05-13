@@ -4,21 +4,26 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/contexts/AuthContext';
-import { colors } from '@/theme/colors';
+import { useThemeTokens } from '@/theme/useThemeTokens';
+import { AppButton } from '@/ui/AppButton';
+import { AppInput } from '@/ui/AppInput';
 
 export default function SignupScreen() {
   const { signUp } = useAuth();
+  const t = useThemeTokens();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const onSubmit = async () => {
@@ -39,90 +44,105 @@ export default function SignupScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: t.background }]}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.container}>
-          <Text style={styles.title}>Create account</Text>
-          <Text style={styles.subtitle}>Start chatting in seconds.</Text>
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={[styles.logoWrap, { backgroundColor: t.accent }]}>
+            <Ionicons name="person-add" size={32} color={t.accentText} />
+          </View>
+          <Text style={[styles.title, { color: t.textPrimary }]}>Create account</Text>
+          <Text style={[styles.subtitle, { color: t.textMuted }]}>
+            Start chatting in seconds.
+          </Text>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Display name"
-            autoCapitalize="words"
-            value={displayName}
-            onChangeText={setDisplayName}
-            placeholderTextColor={colors.textMuted}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Email"
-            autoCapitalize="none"
-            autoComplete="email"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
-            placeholderTextColor={colors.textMuted}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Password (min 6 chars)"
-            secureTextEntry
-            autoComplete="password-new"
-            value={password}
-            onChangeText={setPassword}
-            placeholderTextColor={colors.textMuted}
-          />
+          <View style={styles.form}>
+            <AppInput
+              label="Display name"
+              placeholder="Your name"
+              autoCapitalize="words"
+              value={displayName}
+              onChangeText={setDisplayName}
+            />
+            <AppInput
+              label="Email"
+              placeholder="you@example.com"
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+            />
+            <View>
+              <AppInput
+                label="Password"
+                hint="At least 6 characters"
+                placeholder="••••••••"
+                secureTextEntry={!showPwd}
+                autoComplete="password-new"
+                value={password}
+                onChangeText={setPassword}
+              />
+              <Pressable
+                onPress={() => setShowPwd((s) => !s)}
+                style={styles.eye}
+                hitSlop={10}
+              >
+                <Ionicons
+                  name={showPwd ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color={t.textMuted}
+                />
+              </Pressable>
+            </View>
+          </View>
 
-          <Pressable
-            style={[styles.button, submitting && styles.buttonDisabled]}
-            onPress={onSubmit}
-            disabled={submitting}
-          >
-            <Text style={styles.buttonText}>{submitting ? 'Creating…' : 'Create account'}</Text>
-          </Pressable>
+          <View style={{ marginTop: 24 }}>
+            <AppButton
+              title={submitting ? 'Creating…' : 'Create account'}
+              onPress={onSubmit}
+              loading={submitting}
+            />
+          </View>
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Already have an account? </Text>
-            <Link href="/(auth)/login" style={styles.link}>
+            <Text style={{ color: t.textMuted }}>Already have an account? </Text>
+            <Link href="/(auth)/login" style={{ color: t.accent, fontWeight: '600' }}>
               Sign in
             </Link>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1 },
   flex: { flex: 1 },
-  container: { flex: 1, padding: 24, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: '700', color: colors.text, marginBottom: 4 },
-  subtitle: { fontSize: 15, color: colors.textMuted, marginBottom: 32 },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    marginBottom: 12,
-    color: colors.text,
-    backgroundColor: colors.bg,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    paddingVertical: 14,
-    borderRadius: 10,
+  container: { flexGrow: 1, padding: 24, justifyContent: 'center' },
+  logoWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
     alignItems: 'center',
-    marginTop: 8,
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 24,
   },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: colors.primaryText, fontSize: 16, fontWeight: '600' },
+  title: {
+    fontSize: 30,
+    fontWeight: '700',
+    textAlign: 'center',
+    letterSpacing: -0.6,
+  },
+  subtitle: { fontSize: 15, textAlign: 'center', marginTop: 6, marginBottom: 28 },
+  form: { gap: 16 },
+  eye: { position: 'absolute', right: 14, top: 36, padding: 4 },
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
-  footerText: { color: colors.textMuted },
-  link: { color: colors.primary, fontWeight: '600' },
 });

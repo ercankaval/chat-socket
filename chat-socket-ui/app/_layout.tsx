@@ -1,10 +1,14 @@
 import { useEffect, useRef } from 'react';
+import { useColorScheme } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { TamaguiProvider, Theme } from 'tamagui';
 import 'react-native-reanimated';
 
+import tamaguiConfig from '../tamagui.config';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { useThemeTokens } from '@/theme/useThemeTokens';
 
 function AuthRedirector() {
   const { user, loading } = useAuth();
@@ -18,17 +22,13 @@ function AuthRedirector() {
     const isSignedIn = !!user;
     const wasSignedIn = lastSessionState.current;
 
-    // Only redirect on actual sign-in / sign-out transitions, not on every render.
-    // Initial routing is handled by app/index.tsx.
     if (wasSignedIn !== null && wasSignedIn !== isSignedIn) {
       router.replace(isSignedIn ? '/(tabs)/chats' : '/(auth)/login');
     }
 
-    // Also: if user is signed in but somehow lands on an auth screen, push them out.
     if (isSignedIn && segments[0] === '(auth)') {
       router.replace('/(tabs)/chats');
     }
-    // And if signed out but on a protected screen.
     if (!isSignedIn && segments.length > 0 && segments[0] !== '(auth)') {
       router.replace('/(auth)/login');
     }
@@ -39,21 +39,49 @@ function AuthRedirector() {
   return null;
 }
 
-export default function RootLayout() {
+function ThemedStack() {
+  const t = useThemeTokens();
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <AuthRedirector />
-        <Stack>
-          <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
-          <Stack.Screen name="new-chat" options={{ title: 'New Chat', presentation: 'modal' }} />
-          <Stack.Screen name="new-group" options={{ title: 'New Group', presentation: 'modal' }} />
-        </Stack>
-        <StatusBar style="auto" />
-      </AuthProvider>
-    </SafeAreaProvider>
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: t.surface },
+        headerTitleStyle: { color: t.textPrimary, fontWeight: '600', fontSize: 17 },
+        headerTintColor: t.accent,
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: t.background },
+      }}
+    >
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
+      <Stack.Screen
+        name="new-chat"
+        options={{ title: 'New Chat', presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="new-group"
+        options={{ title: 'New Group', presentation: 'modal' }}
+      />
+    </Stack>
+  );
+}
+
+export default function RootLayout() {
+  const scheme = useColorScheme();
+  const themeName = scheme === 'dark' ? 'dark' : 'light';
+
+  return (
+    <TamaguiProvider config={tamaguiConfig} defaultTheme={themeName}>
+      <Theme name={themeName}>
+        <SafeAreaProvider>
+          <AuthProvider>
+            <AuthRedirector />
+            <ThemedStack />
+            <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+          </AuthProvider>
+        </SafeAreaProvider>
+      </Theme>
+    </TamaguiProvider>
   );
 }

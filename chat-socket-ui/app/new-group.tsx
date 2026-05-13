@@ -11,14 +11,20 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/contexts/AuthContext';
 import { conversations as convoApi, users as usersApi } from '@/lib/api';
 import type { UserSummary } from '@/lib/types';
-import { colors } from '@/theme/colors';
+import { useThemeTokens } from '@/theme/useThemeTokens';
+import { Avatar } from '@/ui/Avatar';
+import { AppButton } from '@/ui/AppButton';
+import { AppInput } from '@/ui/AppInput';
 
 export default function NewGroupScreen() {
   const { user } = useAuth();
   const router = useRouter();
+  const t = useThemeTokens();
+  const insets = useSafeAreaInsets();
   const [groupName, setGroupName] = useState('');
   const [query, setQuery] = useState('');
   const [profiles, setProfiles] = useState<UserSummary[]>([]);
@@ -36,16 +42,16 @@ export default function NewGroupScreen() {
         const data = await usersApi.list(query.trim() || undefined);
         if (!cancelled) setProfiles(data);
       } catch {
-        // swallow — empty list is fine
+        // empty list is fine
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
 
-    const t = setTimeout(run, 200);
+    const tt = setTimeout(run, 200);
     return () => {
       cancelled = true;
-      clearTimeout(t);
+      clearTimeout(tt);
     };
   }, [query, user]);
 
@@ -79,22 +85,33 @@ export default function NewGroupScreen() {
   };
 
   return (
-    <View style={styles.container}>
-      <TextInput
-        style={styles.input}
-        placeholder="Group name"
-        value={groupName}
-        onChangeText={setGroupName}
-        placeholderTextColor={colors.textMuted}
-      />
-      <TextInput
-        style={[styles.input, { marginTop: 0 }]}
-        placeholder="Search members…"
-        value={query}
-        onChangeText={setQuery}
-        autoCapitalize="none"
-        placeholderTextColor={colors.textMuted}
-      />
+    <View style={[styles.container, { backgroundColor: t.background }]}>
+      <View style={styles.topSection}>
+        <AppInput
+          label="Group name"
+          placeholder="e.g. Weekend hike"
+          value={groupName}
+          onChangeText={setGroupName}
+          variant="outline"
+        />
+        <View style={{ height: 12 }} />
+        <View style={[styles.searchWrap, { backgroundColor: t.inputBg }]}>
+          <Ionicons name="search" size={18} color={t.textMuted} />
+          <TextInput
+            style={[styles.searchInput, { color: t.textPrimary }]}
+            placeholder="Search members"
+            value={query}
+            onChangeText={setQuery}
+            autoCapitalize="none"
+            placeholderTextColor={t.textMuted}
+          />
+          {query.length > 0 ? (
+            <Pressable onPress={() => setQuery('')} hitSlop={10}>
+              <Ionicons name="close-circle" size={18} color={t.textMuted} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
 
       {loading ? (
         <View style={styles.center}>
@@ -104,84 +121,100 @@ export default function NewGroupScreen() {
         <FlashList
           data={profiles}
           keyExtractor={(item) => item.id}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          ItemSeparatorComponent={() => (
+            <View style={[styles.separator, { backgroundColor: t.separator }]} />
+          )}
           renderItem={({ item }) => {
             const isSelected = selected.has(item.id);
             return (
               <Pressable
                 onPress={() => toggle(item.id)}
-                style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.bgAlt }]}
+                style={({ pressed }) => [
+                  styles.row,
+                  { backgroundColor: pressed ? t.surfaceAlt : 'transparent' },
+                ]}
               >
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
-                    {item.displayName.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <Text style={styles.name}>{item.displayName}</Text>
+                <Avatar name={item.displayName} size={44} />
+                <Text style={[styles.name, { color: t.textPrimary }]} numberOfLines={1}>
+                  {item.displayName}
+                </Text>
                 {isSelected ? (
-                  <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  <View style={[styles.checkOn, { backgroundColor: t.accent }]}>
+                    <Ionicons name="checkmark" size={16} color={t.accentText} />
+                  </View>
                 ) : (
-                  <View style={styles.checkEmpty} />
+                  <View style={[styles.checkOff, { borderColor: t.separator }]} />
                 )}
               </Pressable>
             );
           }}
           ListEmptyComponent={
             <View style={styles.center}>
-              <Text style={styles.emptyText}>No users found</Text>
+              <Text style={{ color: t.textMuted }}>No users found</Text>
             </View>
           }
         />
       )}
 
-      <Pressable
-        style={[styles.button, (creating || selected.size === 0 || !groupName.trim()) && styles.buttonDisabled]}
-        onPress={create}
-        disabled={creating || selected.size === 0 || !groupName.trim()}
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            backgroundColor: t.background,
+            borderTopColor: t.separator,
+            paddingBottom: 12 + insets.bottom,
+          },
+        ]}
       >
-        <Text style={styles.buttonText}>
-          {creating ? 'Creating…' : `Create group (${selected.size})`}
-        </Text>
-      </Pressable>
+        <AppButton
+          title={creating ? 'Creating…' : `Create group${selected.size > 0 ? ` (${selected.size})` : ''}`}
+          onPress={create}
+          disabled={!groupName.trim() || selected.size === 0}
+          loading={creating}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
-  input: {
-    margin: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: colors.text,
-  },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-  emptyText: { color: colors.textMuted },
-  row: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-  avatar: {
-    width: 40,
+  container: { flex: 1 },
+  topSection: { padding: 16 },
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.bgAlt,
+    borderRadius: 12,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 16, paddingVertical: 0 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 12,
+  },
+  name: { flex: 1, fontSize: 16, fontWeight: '500', letterSpacing: -0.2 },
+  checkOn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
   },
-  avatarText: { fontWeight: '600', color: colors.text },
-  name: { fontSize: 16, color: colors.text, flex: 1, fontWeight: '500' },
-  checkEmpty: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: colors.border },
-  separator: { height: 1, backgroundColor: colors.border, marginLeft: 66 },
-  button: {
-    margin: 16,
-    backgroundColor: colors.primary,
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: 'center',
+  checkOff: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
   },
-  buttonDisabled: { opacity: 0.5 },
-  buttonText: { color: colors.primaryText, fontSize: 16, fontWeight: '600' },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: 72 },
+  bottomBar: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
 });
