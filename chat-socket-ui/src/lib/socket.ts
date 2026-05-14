@@ -1,5 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 
+import { log } from './logger';
+
 const SOCKET_URL = process.env.EXPO_PUBLIC_SOCKET_URL;
 if (!SOCKET_URL) {
   throw new Error('Missing EXPO_PUBLIC_SOCKET_URL in .env');
@@ -38,15 +40,15 @@ export function connectSocket(token: string): Socket {
   });
 
   socket.on('connect', () => {
-    if (__DEV__) console.log('[socket] connected', socket?.id);
+    log.info('socket', 'connected', { id: socket?.id });
     notify();
   });
   socket.on('disconnect', (reason) => {
-    if (__DEV__) console.log('[socket] disconnected', reason);
+    log.info('socket', 'disconnected', { reason });
     notify();
   });
   socket.on('connect_error', (err) => {
-    if (__DEV__) console.warn('[socket] connect_error', err.message);
+    log.warn('socket', 'connect_error', { message: err.message });
   });
 
   // Notify once now in case some consumer already had the previous (disconnected)

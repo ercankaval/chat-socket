@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMessages } from '@/hooks/useMessages';
 import { users as usersApi } from '@/lib/api';
+import { log } from '@/lib/logger';
 import type { Message, UserSummary } from '@/lib/types';
 import { useAvatarColor, useThemeTokens } from '@/theme/useThemeTokens';
 
@@ -81,7 +82,7 @@ export default function ChatScreen() {
     setSending(false);
     if (ack && typeof ack === 'object' && 'error' in ack) {
       setDraft(content);
-      console.warn('send failed', (ack as { error: string }).error);
+      log.warn('chat', 'send failed', { error: (ack as { error: string }).error });
     }
   };
 

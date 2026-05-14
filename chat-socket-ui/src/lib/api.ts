@@ -1,3 +1,4 @@
+import { log } from './logger';
 import type {
   AuthResponse,
   Conversation,
@@ -37,11 +38,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   };
   if (authToken) headers.Authorization = `Bearer ${authToken}`;
 
+  const method = init.method ?? 'GET';
+  log.debug('api', `${method} ${path}`);
+
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, { ...init, headers });
   } catch (e) {
-    throw new ApiError(0, `Network error: ${(e as Error).message}`, null);
+    const message = (e as Error).message;
+    log.warn('api', `${method} ${path} network error`, { message });
+    throw new ApiError(0, `Network error: ${message}`, null);
   }
 
   const text = await res.text();
@@ -53,6 +59,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         ? String((body as { message: unknown }).message)
         : null) ??
       `HTTP ${res.status}`;
+    log.warn('api', `${method} ${path} -> ${res.status}`, { message });
     throw new ApiError(res.status, message, body);
   }
   return body as T;
@@ -107,6 +114,21 @@ export const conversations = {
     }),
   messages: (id: string, limit = 200) =>
     request<Message[]>(`/api/conversations/${id}/messages?limit=${limit}`),
+};
+
+// ---------- Push tokens ----------
+export type PushPlatform = 'ios' | 'android';
+
+export const pushTokens = {
+  register: (token: string, platform: PushPlatform) =>
+    request<void>('/api/users/me/push-tokens', {
+      method: 'POST',
+      body: JSON.stringify({ token, platform }),
+    }),
+  unregister: (token: string) =>
+    request<void>(`/api/users/me/push-tokens/${encodeURIComponent(token)}`, {
+      method: 'DELETE',
+    }),
 };
 
 export { ApiError };

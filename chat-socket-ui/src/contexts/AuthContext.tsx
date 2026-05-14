@@ -1,7 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { auth as authApi, setAuthToken, users as usersApi } from '@/lib/api';
+import {
+  auth as authApi,
+  pushTokens as pushTokensApi,
+  setAuthToken,
+  users as usersApi,
+  type PushPlatform,
+} from '@/lib/api';
+import { log } from '@/lib/logger';
+import { clearBadge, registerForPushAsync } from '@/lib/push';
 import { connectSocket, disconnectSocket } from '@/lib/socket';
 import type { AuthResponse, UserSummary } from '@/lib/types';
 
@@ -24,6 +33,9 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+// Currently registered push token (in-memory only; re-acquired on each sign-in).
+let currentPushToken: string | null = null;
+
 async function persistSession(session: StoredSession | null) {
   if (session) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   else await AsyncStorage.removeItem(STORAGE_KEY);
@@ -32,6 +44,43 @@ async function persistSession(session: StoredSession | null) {
 function applySession(session: StoredSession) {
   setAuthToken(session.token);
   connectSocket(session.token);
+}
+
+async function syncPushToken() {
+  log.info('push', 'syncPushToken called');
+  try {
+    const result = await registerForPushAsync();
+    log.info('push', 'registerForPushAsync result', { ok: result.ok, reason: 'reason' in result ? result.reason : undefined });
+    if (!result.ok) return;
+    const platform: PushPlatform | null =
+      Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : null;
+    if (!platform) {
+      log.warn('push', 'unknown platform', { os: Platform.OS });
+      return;
+    }
+    try {
+      await pushTokensApi.register(result.token, platform);
+      currentPushToken = result.token;
+      log.info('push', 'token registered with backend', { platform });
+    } catch (e) {
+      log.warn('push', 'backend register failed', { message: (e as Error).message });
+    }
+  } catch (e) {
+    log.error('push', 'syncPushToken threw', { message: (e as Error).message });
+  }
+}
+
+async function revokePushToken() {
+  if (!currentPushToken) return;
+  const token = currentPushToken;
+  currentPushToken = null;
+  try {
+    await pushTokensApi.unregister(token);
+    log.info('push', 'token revoked from backend');
+  } catch (e) {
+    // Auth is already gone by the time signOut fires this — best-effort only.
+    log.warn('push', 'backend unregister failed', { message: (e as Error).message });
+  }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -49,7 +98,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           try {
             const me = await usersApi.me();
             setUser(me);
-          } catch {
+            log.info('auth', 'session restored', { userId: me.id });
+            syncPushToken();
+          } catch (e) {
+            log.warn('auth', 'stored session invalid, clearing', {
+              message: (e as Error).message,
+            });
             setAuthToken(null);
             disconnectSocket();
             await persistSession(null);
@@ -71,6 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await persistSession(session);
     applySession(session);
     setUser({ id: res.userId, email: res.email, displayName: res.displayName });
+    syncPushToken();
   };
 
   const signIn: AuthContextValue['signIn'] = async (email, password) => {
@@ -94,6 +149,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    // Revoke first while we still have a valid auth token.
+    await revokePushToken();
+    await clearBadge();
     setUser(null);
     setAuthToken(null);
     disconnectSocket();
@@ -104,8 +162,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await usersApi.me();
       setUser(me);
-    } catch {
-      // ignore — caller will retry or sign out
+    } catch (e) {
+      log.warn('auth', 'refreshUser failed', { message: (e as Error).message });
     }
   };
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useColorScheme } from 'react-native';
+import * as Linking from 'expo-linking';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -8,6 +9,10 @@ import 'react-native-reanimated';
 
 import tamaguiConfig from '../tamagui.config';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { dispatchIntent, intentFromUrl } from '@/lib/intent';
+import { log } from '@/lib/logger';
+import { consumePendingIntent, setPendingIntent } from '@/lib/pendingIntent';
+import { subscribeToNotificationTaps } from '@/lib/push';
 import { useThemeTokens } from '@/theme/useThemeTokens';
 
 function AuthRedirector() {
@@ -33,8 +38,61 @@ function AuthRedirector() {
       router.replace('/(auth)/login');
     }
 
+    // Replay any intent that arrived while the user was signed out.
+    if (isSignedIn) {
+      const pending = consumePendingIntent();
+      if (pending) {
+        log.info('intent', 'replaying pending intent after sign-in', pending);
+        dispatchIntent(pending);
+      }
+    }
+
     lastSessionState.current = isSignedIn;
   }, [user, loading, segments, router]);
+
+  return null;
+}
+
+/** Wires notification taps into the intent layer (cold start + runtime). */
+function PushTapHandler() {
+  const { user, loading } = useAuth();
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  useEffect(() => {
+    if (loading) return;
+    return subscribeToNotificationTaps({ isSignedIn: () => !!userRef.current });
+  }, [loading]);
+
+  return null;
+}
+
+/** Wires deep-link URLs (cold start + runtime) into the intent layer. */
+function DeepLinkHandler() {
+  const { user, loading } = useAuth();
+
+  useEffect(() => {
+    if (loading) return;
+
+    const handle = (url: string | null) => {
+      if (!url) return;
+      const intent = intentFromUrl(url);
+      if (!intent) {
+        log.debug('intent', 'unhandled url', { url });
+        return;
+      }
+      if (user) {
+        dispatchIntent(intent);
+      } else {
+        log.info('intent', 'deferring intent until sign-in', intent);
+        setPendingIntent(intent);
+      }
+    };
+
+    Linking.getInitialURL().then(handle);
+    const sub = Linking.addEventListener('url', (evt) => handle(evt.url));
+    return () => sub.remove();
+  }, [user, loading]);
 
   return null;
 }
@@ -77,6 +135,8 @@ export default function RootLayout() {
         <SafeAreaProvider>
           <AuthProvider>
             <AuthRedirector />
+            <DeepLinkHandler />
+            <PushTapHandler />
             <ThemedStack />
             <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
           </AuthProvider>
