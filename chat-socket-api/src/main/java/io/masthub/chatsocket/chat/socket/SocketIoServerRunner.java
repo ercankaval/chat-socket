@@ -4,6 +4,7 @@ import com.corundumstudio.socketio.SocketIOServer;
 import io.masthub.chatsocket.chat.ChatService;
 import io.masthub.chatsocket.chat.dto.MessageDto;
 import io.masthub.chatsocket.chat.dto.SendMessagePayload;
+import io.masthub.chatsocket.push.PushService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class SocketIoServerRunner {
     private final SocketIOServer server;
     private final ChatService chat;
     private final SocketBroadcaster broadcaster;
+    private final PushService push;
 
     /** "rest" → don't bind Socket.IO. Anything else (both, socket) → start it. */
     @Value("${app.mode}")
@@ -128,10 +130,14 @@ public class SocketIoServerRunner {
             }
             try {
                 MessageDto dto = chat.send(convId, userId, content);
+                var memberIds = chat.memberIds(convId);
                 // Broadcast to every member's personal room — covers both
                 // clients currently on the chat screen AND clients on the
                 // chat list (who haven't joined the conversation room).
-                broadcaster.toUsers(chat.memberIds(convId), "message:new", dto);
+                broadcaster.toUsers(memberIds, "message:new", dto);
+                // Push notification to recipients (skipped for the sender
+                // inside notifyNewMessage). Async, never blocks the event.
+                push.notifyNewMessage(dto, memberIds);
                 if (ack.isAckRequested()) ack.sendAckData(dto);
             } catch (Exception e) {
                 log.debug("send rejected: {}", e.getMessage());
